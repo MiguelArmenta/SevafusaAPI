@@ -368,43 +368,56 @@ namespace SevafusaAPI
 
         public List<Compra> ObtenerComprasCombustible(DateTime fecha, Dictionary<int, string> combustibles, FbConnection cnxgasolinera, FbConnection cnxconsola)
         {
-            FbCommand cmd = new("SELECT D.TIPO, D.FOLIODOC, E.COMBUSTIBLE, D.ID_PROV, P.RSOCIAL_PROV, COALESCE(D.VOLPEMEX,0), COALESCE(D.PRECIO,0), COALESCE(D.TOTAL,0), COALESCE(D.IVA,0) FROM DPVGETAN E JOIN DPVGDOCU D ON E.FOLIO = D.FOLIOENTRADA JOIN DPVGPROV P ON P.ID_PROV = D.ID_PROV WHERE D.FECHA = @FECHA", cnxconsola);
+            FbCommand cmd = new("SELECT D.TIPO, D.FOLIODOC, E.COMBUSTIBLE, D.ID_PROV, P.RSOCIAL_PROV, " +
+                                "COALESCE(D.VOLPEMEX,0), COALESCE(D.PRECIO,0), COALESCE(D.TOTAL,0), COALESCE(D.IVA,0), COALESCE(D.SUBTOTAL,0) " +
+                                "FROM DPVGETAN E JOIN DPVGDOCU D ON E.FOLIO = D.FOLIOENTRADA JOIN DPVGPROV P ON P.ID_PROV = D.ID_PROV WHERE D.FECHA = @FECHA", cnxconsola);
 
             cmd.Parameters.AddWithValue("@FECHA", fecha);
 
             FbDataReader reader = cmd.ExecuteReader();
             List<Compra> listaCompra = new();
+            Compra compra = new();
 
             while (reader.Read())
             {
-                FbCommand cmdFlete = new("SELECT COALESCE(IMPORTEFLETE,0), COALESCE(IVAFLETE,0) FROM DGASCPMX WHERE FOLIOORIGEN = @FOLIOORIGEN", cnxgasolinera);
-
+                FbCommand cmdFlete = new(@"SELECT COALESCE(IMPORTEFLETE,0), COALESCE(IVAFLETE,0), COALESCE(IEPSPRODUCTO,0) FROM DGASCPMX WHERE FOLIOORIGEN = @FOLIOORIGEN", cnxgasolinera);
                 cmdFlete.Parameters.AddWithValue("@FOLIOORIGEN", reader.GetInt32(1));
-
                 FbDataReader reader1 = cmdFlete.ExecuteReader();
-
-                float importeFlete = 0;
-                float ivaFlete = 0;
 
                 if (reader1.Read())
                 {
-                    importeFlete = (float)Math.Round(reader1.GetFloat(0), 2);
-                    ivaFlete = (float)Math.Round(reader1.GetFloat(1), 2);
+                    decimal Cantidad = Math.Round(reader.GetDecimal(5), 4);
+                    decimal Iva = Math.Round(reader.GetDecimal(8), 4);
+                    decimal Subtotal = Math.Round(reader.GetDecimal(9), 4);
+
+                    decimal ImporteFlete = Math.Round(reader1.GetDecimal(0), 4);
+                    decimal IvaFlete = Math.Round(reader1.GetDecimal(1), 4);
+                    decimal IepsProducto = Math.Round(reader1.GetDecimal(2), 4);
+
+                    decimal ImporteProducto = Subtotal - ImporteFlete;
+                    decimal BaseProducto = Math.Round(ImporteProducto - IepsProducto, 4);
+                    decimal Precio = Cantidad != 0m ? Math.Round(ImporteProducto / Cantidad, 4) : 0m;
+                    decimal IvaProducto = Math.Round(Iva - IvaFlete, 4);
+
+                    compra = new Compra()
+                    {
+                        Factura = reader.GetString(0) + '-' + reader.GetString(1),
+                        IdCombustible = reader.GetInt32(2),
+                        NombreCombustible = combustibles.TryGetValue(reader.GetInt32(2), out var n) ? n : string.Empty,
+                        IdProveedor = reader.GetInt32(3),
+                        NombreProveedor = reader.GetString(4),
+                        Cantidad = Cantidad,
+                        Precio = Precio + 0.0000m,
+                        BaseProducto = BaseProducto + 0.0000m,
+                        IvaProducto = IvaProducto + 0.0000m,
+                        ImporteProducto = ImporteProducto + 0.0000m,
+                        ImporteFlete = ImporteFlete + 0.0000m,
+                        IvaFlete = IvaFlete + 0.0000m,
+                        Subtotal = Subtotal + 0.0000m
+                    };
                 }
 
-                listaCompra.Add(new()
-                {
-                    Factura = reader.GetString(0) + '-' + reader.GetString(1),
-                    IdCombustible = reader.GetInt32(2),
-                    NombreCombustible = combustibles[reader.GetInt32(2)],
-                    IdProveedor = reader.GetInt32(3),
-                    NombreProveedor = reader.GetString(4),
-                    Cantidad = (float)Math.Round(reader.GetFloat(5), 2),
-                    Precio = (float)Math.Round(reader.GetFloat(6), 2),
-                    Importe = (float)Math.Round(reader.GetFloat(7), 2),
-                    ImporteFlete = importeFlete,
-                    IvaFlete = ivaFlete,
-                }); ;
+                listaCompra.Add(compra);
                 cmdFlete.Dispose();
                 reader1.Close();
             }
@@ -527,11 +540,15 @@ namespace SevafusaAPI
         public string NombreCombustible { get; set; } = string.Empty;
         public int IdProveedor { get; set; }
         public string NombreProveedor { get; set; } = string.Empty;
-        public float Cantidad { get; set; }
-        public float Precio { get; set; }
-        public float Importe { get; set; }
-        public float ImporteFlete {  get; set; }
-        public float IvaFlete { get; set; }
+        public decimal Cantidad { get; set; }
+        public decimal Precio { get; set; }
+        public decimal BaseProducto { get; set; }
+        public decimal IvaProducto { get; set; }
+        public decimal ImporteProducto { get; set; }
+        public decimal ImporteFlete { get; set; }
+        public decimal IvaFlete { get; set; }
+        public decimal Subtotal { get; set; }
+        
     }
 
     public class ClienteCobranza : Cliente
